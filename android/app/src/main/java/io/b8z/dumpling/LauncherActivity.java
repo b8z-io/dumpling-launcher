@@ -6,6 +6,16 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
+import android.util.Base64;
+import java.io.ByteArrayOutputStream;
+import java.util.HashSet;
+import java.util.Set;
+import org.json.JSONArray;
 import android.graphics.Insets;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -277,6 +287,12 @@ public final class LauncherActivity extends Activity {
         public void postMessage(String json) {
             runOnUiThread(() -> handle(json));
         }
+
+        /** The ring editor's app-picker: every launchable app as {name, package, icon(data URI)}, as JSON. */
+        @JavascriptInterface
+        public String listApps() {
+            return launchableAppsJson();
+        }
     }
 
     private void handle(String json) {
@@ -323,6 +339,44 @@ public final class LauncherActivity extends Activity {
         } catch (ActivityNotFoundException e) {
             Toast.makeText(this, "Can't open " + label, Toast.LENGTH_LONG).show();
         }
+    }
+
+    /** Every app with a launcher icon as JSON [{name, package, icon}], sorted by name; icon is a PNG data URI. */
+    private String launchableAppsJson() {
+        PackageManager pm = getPackageManager();
+        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> ris = pm.queryIntentActivities(main, 0);
+        List<JSONObject> apps = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        String self = getPackageName();
+        for (ResolveInfo ri : ris) {
+            String pkg = ri.activityInfo.packageName;
+            if (pkg.equals(self) || !seen.add(pkg)) continue;       // skip ourselves and duplicate launcher entries
+            try {
+                JSONObject o = new JSONObject();
+                o.put("name", ri.loadLabel(pm).toString());
+                o.put("package", pkg);
+                o.put("icon", iconDataUri(ri.loadIcon(pm)));
+                apps.add(o);
+            } catch (Exception e) {
+                Log.w(TAG, "skip app " + pkg, e);
+            }
+        }
+        apps.sort((a, b) -> a.optString("name").compareToIgnoreCase(b.optString("name")));
+        return new JSONArray(apps).toString();
+    }
+
+    /** Render a launcher icon to a small PNG data URI the page can show in an <img>. */
+    private String iconDataUri(Drawable d) {
+        int size = 96;
+        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        d.setBounds(0, 0, size, size);
+        d.draw(c);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+        bmp.recycle();
+        return "data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
     }
 
     private void goHome() {

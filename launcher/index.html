@@ -147,6 +147,14 @@ body { background: var(--void); color: var(--ink); font-family: var(--f-body); o
 .edbtn.wide { width: 100%; padding: 11px; }
 .edfoot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .edhint { font: 11px var(--f-body); color: var(--dim); }
+.petal .disc .iconimg { width: 30px; height: 30px; border-radius: 7px; display: block; }
+.eddisc img { width: 22px; height: 22px; border-radius: 5px; display: block; }
+#appBody .big img.iconimg { width: 52px; height: 52px; border-radius: 12px; display: block; }
+.pkgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pkcell { display: grid; justify-items: center; gap: 6px; padding: 10px 6px; background: var(--glass);
+  border: 1px solid var(--line); border-radius: 12px; color: var(--ink); font: inherit; cursor: pointer; }
+.pkcell img { width: 42px; height: 42px; border-radius: 10px; }
+.pkcell span { font: 11px var(--f-body); color: var(--dim); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
   #orb::after { animation: none; }
@@ -382,6 +390,9 @@ const ICONS = {
   gear:  '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6"/><circle cx="12" cy="12" r="6.3"/>',
 };
 const svg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k] || ICONS.grid}</svg>`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// a tile's face: a real app icon (from the picker) if it has one, else a line glyph from ICONS
+const face = (a) => a.iconImg ? `<img class="iconimg" src="${a.iconImg}" alt="">` : svg(a.icon);
 
 const $ = (s) => document.querySelector(s);
 if (KIOSK) document.documentElement.classList.add("kiosk");
@@ -498,7 +509,7 @@ function buildRing() {
   petals = shown.map((a, i) => {
     const b = document.createElement("button");
     b.className = "petal"; b.type = "button"; b.dataset.i = i;
-    b.innerHTML = `<span class="disc">${svg(a.icon)}</span><span class="lbl">${a.name}</span>`;
+    b.innerHTML = `<span class="disc">${face(a)}</span><span class="lbl">${a.name}</span>`;
     b.style.setProperty("--d", `${i * 0.025}s`);
     ring.appendChild(b); return b;
   });
@@ -569,7 +580,7 @@ function openApp(a, from) {
       : a.exec ? `On the phone this starts <code>${a.exec}</code> full screen. Close it to come back.`
       : a.url ? `On the phone this opens <code>${a.url}</code> full screen.`
       : `On the phone this will open ${a.name} full screen. Add its address to the apps list at the top of index.html.`;
-    appBody.innerHTML = `<div class="big">${svg(a.icon)}</div><h2>${a.name}</h2><p>${what}</p>`;
+    appBody.innerHTML = `<div class="big">${face(a)}</div><h2>${a.name}</h2><p>${what}</p>`;
   }
   app.style.setProperty("--ax", `${from.x}px`); app.style.setProperty("--ay", `${from.y}px`);
   S.mode = "app"; app.classList.add("on");
@@ -583,7 +594,7 @@ function renderEditor() {
   const target = (a) => a.android ? (a.android === "settings" ? "Android Settings" : a.android)
     : a.url ? a.url : a.exec ? "runs " + a.exec : a.builtin ? "built in" : "—";
   const row = (a, i) => `<div class="edrow">
-      <span class="eddisc">${svg(a.icon)}</span>
+      <span class="eddisc">${face(a)}</span>
       <span class="edtext"><b>${esc(a.name)}</b><span class="edtarget">${esc(target(a))}</span></span>
       <button class="edbtn" data-act="up" data-i="${i}" aria-label="Move up">↑</button>
       <button class="edbtn" data-act="down" data-i="${i}" aria-label="Move down">↓</button>
@@ -592,6 +603,7 @@ function renderEditor() {
   appBody.innerHTML = `<div class="editor">
       <h2>Edit ring</h2>
       <div class="edlist">${APPS.map(row).join("")}</div>
+      <button id="edPick" class="edbtn wide">+ Pick an installed app</button>
       <div class="edadd">
         <input id="edName" placeholder="Name" autocomplete="off" autocapitalize="words">
         <select id="edType">
@@ -625,6 +637,33 @@ function renderEditor() {
   appBody.querySelector("#edReset").onclick = () => {
     APPS = DEFAULT_APPS.map((a) => ({ ...a })); saveApps(); buildRing(); renderEditor();
   };
+  const pick = appBody.querySelector("#edPick");
+  if (pick) pick.onclick = renderPicker;
+}
+
+// the native app-picker: a grid of every installed app (real name + icon) from the phone's bridge.
+// Tapping one adds it to the ring with its real icon. Only works inside the Android app (the shell's
+// listApps bridge); in desktop preview or `deploy.sh live` it explains that and sends you back.
+function renderPicker() {
+  let list = [];
+  try { if (window.dumplingShell && window.dumplingShell.listApps) list = JSON.parse(window.dumplingShell.listApps()); }
+  catch (e) { console.log("listApps failed:", e && e.message); }
+  if (!list.length) {
+    appBody.innerHTML = `<div class="editor"><h2>Installed apps</h2>`
+      + `<p class="edhint">The installed-app list only works on the phone — not in desktop preview or <code>deploy.sh live</code>. Add by package name instead.</p>`
+      + `<button id="edBack" class="edbtn wide">Back</button></div>`;
+    appBody.querySelector("#edBack").onclick = renderEditor;
+    return;
+  }
+  const cells = list.map((a, i) => `<button class="pkcell" data-i="${i}"><img src="${a.icon}" alt=""><span>${esc(a.name)}</span></button>`).join("");
+  appBody.innerHTML = `<div class="editor"><h2>Add an app</h2><div class="pkgrid">${cells}</div>`
+    + `<button id="edBack" class="edbtn wide">Back</button></div>`;
+  appBody.querySelectorAll(".pkcell").forEach((b) => b.onclick = () => {
+    const a = list[+b.dataset.i];
+    APPS.push({ name: a.name, android: a.package, iconImg: a.icon, only: "android" });
+    saveApps(); buildRing(); renderEditor();
+  });
+  appBody.querySelector("#edBack").onclick = renderEditor;
 }
 // the phone's shell calls this when it brings the wallpaper back (Home, Back, the swipe up): close
 // whatever was open, the ring as well

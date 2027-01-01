@@ -4,7 +4,18 @@ A home screen for an old OnePlus 5T (codename **dumpling**): a living wallpaper 
 
 First built on **postmarketOS** (Linux) in Oct–Nov 2026. It works there, but the phone's Linux support turned out too limited for it to be pleasant (no GPU, no on-screen keyboard, flaky modem/Wi‑Fi), so that version is **parked** (everything learned is in [NOTES.md](NOTES.md)).
 
-The current version runs on **LineageOS** as an Android home app: [`android/`](android/README.md) wraps the same `launcher/index.html` in a WebView, with the wallpaper drawn live in WebGL on the GPU, [Telescope](https://github.com/LunarKittyy/Telescope) (phone as webcam) on the ring, and `android/deploy.sh` to build and install it from the Mac over USB.
+The current version runs on **LineageOS** as an Android home app: [`android/`](android/README.md) wraps the same `launcher/index.html` in a WebView, with the wallpaper drawn live in WebGL on the GPU, [Telescope](https://github.com/LunarKittyy/Telescope) (phone as webcam) on the ring, and `android/deploy.sh` to build and install it from the Mac over USB. The ring is edited **on the phone** — an **Edit ring** screen with a native app-picker, saved to the device — and the APK can be built **in the cloud** with GitHub Actions, so no local Android toolchain is needed.
+
+## Screenshots
+
+<p>
+  <img src="docs/screenshots/home.png" width="200" alt="Living wallpaper">
+  <img src="docs/screenshots/ring.png" width="200" alt="The app ring">
+  <img src="docs/screenshots/editor.png" width="200" alt="Edit ring">
+  <img src="docs/screenshots/picker.png" width="200" alt="Native app-picker">
+</p>
+
+*Living wallpaper · the app ring · the on-phone ring editor · the native app-picker.* (How they're captured: [docs/screenshots/README.md](docs/screenshots/README.md).)
 
 ## What's here
 
@@ -25,3 +36,24 @@ The current version runs on **LineageOS** as an Android home app: [`android/`](a
 3. In an app, **swipe up from the bottom edge** to go home (on Android, Home and Back work too). Long-press menus are switched off.
 
 Touch is handled from touch events as well as pointer events: WebKit on postmarketOS sends touch events and emulated clicks, never pointer events; Android's WebView sends both, and touch wins.
+
+## Editing the ring on the phone
+
+The app list lives on the device, not in the code — the array at the top of `index.html` is only the first-run seed. After that the ring is read from (and saved to) `localStorage`, edited in the launcher itself:
+
+1. Tap the wallpaper, drag the orb to **Edit ring**.
+2. **+ Pick an installed app** shows a grid of every launchable app on the phone, with its real name and icon (from the `dumplingShell.listApps()` bridge). Tap one to drop it on the ring.
+3. Or add a **web app** by URL, reorder with ↑/↓, remove with ✕, or **Reset to defaults**.
+
+Changes save instantly and survive reboots (the bundled page is served from the stable `appassets.androidplatform.net` origin). Picked apps keep their real icon on the ring; web apps and hand-added entries use a line glyph from the icon set.
+
+## Building & installing
+
+`android/deploy.sh` builds and installs from a **Mac** over adb (USB or wireless). With no local Android toolchain — e.g. on Linux — push to GitHub instead: the **Build APK** workflow (`.github/workflows/build.yml`) builds the debug APK on every push and attaches it as an artifact. Download it from the repo's **Actions** tab (or `gh run download -n dumpling-launcher-apk`), then:
+
+```sh
+adb install -r app-debug.apk
+adb shell cmd package set-home-activity io.b8z.dumpling/.LauncherActivity
+```
+
+A fixed debug keystore (`android/keystore/debug.keystore`) is committed so every build — CI or local — shares one signature and updates in place without wiping the saved ring. Full detail in [android/README.md](android/README.md).

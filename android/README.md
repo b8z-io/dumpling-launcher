@@ -25,13 +25,27 @@ That builds the app, installs it, makes it the home screen and installs [Telesco
 
 With the phone plugged in, **chrome://inspect** in Chrome on the Mac opens DevTools on the launcher page (debug builds).
 
+## Build in the cloud (no local toolchain)
+
+`deploy.sh` is macOS-only for its toolchain setup. On Linux (or anywhere without the Android SDK), let GitHub build it: the [`.github/workflows/build.yml`](../.github/workflows/build.yml) **Build APK** workflow runs on every push to `launcher/**` or `android/**` (and on demand from the Actions tab), installs JDK 21 + the SDK, runs `./gradlew assembleDebug`, and uploads `app-debug.apk` as the `dumpling-launcher-apk` artifact.
+
+```sh
+gh run download -n dumpling-launcher-apk          # or download from the repo's Actions tab
+adb connect <phone-ip>:<port>                      # wireless adb; or just plug in over USB
+adb install -r app-debug.apk
+adb shell cmd package set-home-activity io.b8z.dumpling/.LauncherActivity
+```
+
+Builds are signed with the committed debug keystore (`keystore/debug.keystore`, configured in `app/build.gradle`), so CI and local builds share one signature and `install -r` updates in place — no uninstall, the saved ring survives. The one exception is the **first** install over an APK that was signed with a different (per-machine) debug key: that needs a one-time `adb uninstall io.b8z.dumpling` first.
+
 ## How it fits together
 
 - **The page** is packed into the APK at build time straight from `../launcher` (the postmarketOS `.py` shell is left out) and served from `https://appassets.androidplatform.net/assets/index.html#android`: a secure origin rather than `file://`. `#android` gives the full-screen kiosk layout but leaves the live shader on.
 - **The bridge:** the page posts JSON to `window.dumplingShell.postMessage()`, the same call it made to the postmarketOS shell:
   - `{"open": url}`: a second WebView fades in over the wallpaper, between the status bar and a strip with the home bar. Swipe up on the strip, press Home, or press Back with no page history left to come home. The wallpaper's WebView is hidden meanwhile, so the shader stops drawing.
   - `{"android": package, "name": label}`: starts that Android app (`settings` is the system Settings). Home brings you back.
-- **Apps on the ring** are the `CONFIG.apps` list at the top of `index.html`. `android:` entries are package names; `only: "android"` / `only: "linux"` keeps an entry to one shell. Telescope is `com.telescope`. With no app drawer, **Settings** is on the ring so the rest of the phone stays reachable.
+  - `dumplingShell.listApps()` returns (synchronously, as a JSON string) every launchable app — `{name, package, icon}`, the icon a PNG data URI rendered from the app's real launcher icon. The ring editor's **+ Pick an installed app** grid is built from it. Uses the manifest `<queries>` to see other packages.
+- **Apps on the ring** seed from the `CONFIG.apps` list at the top of `index.html`, but are then read from and saved to `localStorage` and edited on the phone (**Edit ring** on the ring). `android:` entries are package names; `url:` entries are web apps; `iconImg` (a data URI) is the real icon of a picked app, else `icon` names a line glyph; `only: "android"` / `only: "linux"` keeps an entry to one shell. With no app drawer, **Settings** and **Edit ring** stay on the ring so the phone and its app list stay reachable.
 - **Home screen manners:** `singleTask`, so Home or the swipe-up gesture from another app comes back to the one instance (and closes whatever was open on the page); bars hidden over the wallpaper, shown in a web app; the WebViews pause while another app has the screen (so Telescope gets the GPU and CPU); a crashed web renderer is rebuilt rather than taking the launcher down; WebGL context loss is handled in the page.
 - **Plain http** is allowed (`usesCleartextTraffic`) because the homelab apps on the ring are http on the LAN. Web apps get Android's file picker for uploads. They don't get camera, microphone or location.
 
