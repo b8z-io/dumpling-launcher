@@ -127,6 +127,27 @@ body { background: var(--void); color: var(--ink); font-family: var(--f-body); o
 .kiosk #notes, .kiosk #hint { display: none; }
 .kiosk #screen { position: fixed; inset: 0; height: auto; aspect-ratio: auto; border-radius: 0; box-shadow: none; }
 
+/* the on-phone ring editor (opened from the "Edit ring" app) */
+#appBody .editor { width: min(93vw, 520px); max-height: 82vh; overflow-y: auto; display: grid; gap: 12px;
+  text-align: left; justify-items: stretch; padding: 2px; -webkit-overflow-scrolling: touch; }
+#appBody .editor h2 { text-align: center; }
+.edlist { display: grid; gap: 7px; }
+.edrow { display: grid; grid-template-columns: auto 1fr auto auto auto; align-items: center; gap: 8px;
+  background: var(--glass); border: 1px solid var(--line); border-radius: 12px; padding: 7px 9px; }
+.eddisc svg { width: 20px; height: 20px; stroke: var(--ember-hot); fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.edtext { min-width: 0; display: grid; }
+.edtext b { font: 500 14px var(--f-body); color: var(--ink); }
+.edtarget { font: 11px var(--f-mono); color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.edadd { display: grid; gap: 8px; background: var(--glass); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.edadd input, .edadd select { font: 14px var(--f-body); color: var(--ink); background: rgb(4 6 12 / .6);
+  border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; width: 100%; box-sizing: border-box; }
+.edicon { display: flex; align-items: center; gap: 8px; font: 12px var(--f-body); color: var(--dim); }
+.edbtn { font: 500 13px var(--f-body); color: var(--ink); background: rgb(243 146 0 / .16);
+  border: 1px solid rgb(255 201 119 / .4); border-radius: 8px; padding: 8px 10px; cursor: pointer; min-width: 38px; }
+.edbtn.wide { width: 100%; padding: 11px; }
+.edfoot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.edhint { font: 11px var(--f-body); color: var(--dim); }
+
 @media (prefers-reduced-motion: reduce) {
   #orb::after { animation: none; }
   #orb, .petal, #app { transition-duration: .01s; }
@@ -309,15 +330,36 @@ const CONFIG = {
   apps: [
     { name: "Home Assistant", icon: "home",  url: "http://192.168.68.23:8123" },
     { name: "Telescope",      icon: "scope", android: "com.telescope", only: "android" },
+    { name: "EightThree",     icon: "screen", android: "dev.andybates.eightthree", only: "android" },
     { name: "Uptime Kuma",    icon: "pulse", url: "https://uptime-kuma.local.batesyboy.com" },
     { name: "Homarr",         icon: "grid",  url: "https://homarr.local.batesyboy.com" },
     { name: "Immich",         icon: "photo", url: "https://immich.local.batesyboy.com" },
     { name: "Clock",          icon: "clock", builtin: "clock" },
     { name: "Settings",       icon: "gear",  android: "settings", only: "android" },
     { name: "Terminal",       icon: "term",  exec: "foot", only: "linux" },
+    { name: "Edit ring",      icon: "edit",  builtin: "editor" },
   ],
 };
-CONFIG.apps = CONFIG.apps.filter((a) => !a.only || a.only === (location.hash === "#kiosk" ? "linux" : "android"));
+
+// The ring's apps live in localStorage so they can be edited on the phone itself (the "Edit ring" app),
+// with the list above as the seed the first time. On Android the page is served from the stable origin
+// appassets.androidplatform.net, so the store survives reboots and app restarts. (In `deploy.sh live` the
+// origin is the Mac's localhost, a separate store — edits made live won't carry into the bundled page.)
+const DEFAULT_APPS = CONFIG.apps;
+const STORE_KEY = "dumpling.apps.v1";
+const forLinux = location.hash === "#kiosk";
+function loadApps() {
+  try { const raw = localStorage.getItem(STORE_KEY); if (raw) { const a = JSON.parse(raw); if (Array.isArray(a) && a.length) return a; } }
+  catch (e) { console.log("app store read failed:", e && e.message); }
+  return DEFAULT_APPS.map((a) => ({ ...a }));
+}
+function saveApps() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(APPS)); }
+  catch (e) { console.log("app store write failed:", e && e.message); }
+}
+let APPS = loadApps();
+// what the ring shows: the stored list minus entries pinned to the other shell
+function shownApps() { return APPS.filter((a) => !a.only || a.only === (forLinux ? "linux" : "android")); }
 
 const ICONS = {
   home:  '<path d="M4 11.5 12 5l8 6.5"/><path d="M6.5 10v9h11v-9"/><path d="M10 19v-5h4v5"/>',
@@ -327,6 +369,16 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   term:  '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m7.5 10 3 2.5-3 2.5"/><path d="M13 15.5h4"/>',
   scope: '<path d="m3.5 13.5 11-6 2.2 4-11 6z"/><path d="m14.5 7.5 3.3-1.8 2.2 4-3.3 1.8"/><path d="m10 15.2-2.5 5.3M11.6 14.3l2.9 6.2"/>',
+  screen:'<rect x="3" y="4.5" width="18" height="11" rx="1.8"/><path d="M8.5 19.5h7M12 15.5v4"/>',
+  edit:  '<path d="M4 20h4L18.5 9.5a2 2 0 0 0-2.8-2.8L5 17.2z"/><path d="M14 8l2.8 2.8"/>',
+  phone: '<path d="M6 3.5h3l1.5 4-2 1.5a12 12 0 0 0 5 5l1.5-2 4 1.5v3a2 2 0 0 1-2.2 2A16 16 0 0 1 4 5.7 2 2 0 0 1 6 3.5z"/>',
+  msg:   '<path d="M4.5 5h15a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H9l-4 3.2V15H4.5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/>',
+  camera:'<path d="M3.5 7.5h4l1.5-2h6l1.5 2h4v11h-17z"/><circle cx="12" cy="12.5" r="3.2"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.3 2.6 14.7 0 17M12 3.5c-2.6 2.3-2.6 14.7 0 17"/>',
+  files: '<path d="M4 6a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/>',
+  music: '<path d="M9 17V6l10-2v11"/><circle cx="6.5" cy="17" r="2.5"/><circle cx="16.5" cy="15" r="2.5"/>',
+  cal:   '<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 9.5h16M8 3.5v4M16 3.5v4"/>',
+  person:'<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>',
   gear:  '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6"/><circle cx="12" cy="12" r="6.3"/>',
 };
 const svg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k] || ICONS.grid}</svg>`;
@@ -436,24 +488,31 @@ function ripple(x, y) {
 }
 
 // ---------------------------------------------------------------------------------------------- ring of apps
-const petals = CONFIG.apps.map((a, i) => {
-  const b = document.createElement("button");
-  b.className = "petal"; b.type = "button"; b.dataset.i = i;
-  b.innerHTML = `<span class="disc">${svg(a.icon)}</span><span class="lbl">${a.name}</span>`;
-  b.style.setProperty("--d", `${i * 0.025}s`);
-  ring.appendChild(b); return b;
-});
+// petals and N track the currently shown apps; buildRing() (re)creates them, so an edit shows at once
+let petals = [], shown = [], N = 0;
 const list = $("#appList");
-CONFIG.apps.forEach((a) => {
-  const li = document.createElement("li");
-  const where = a.url ? `<span class="url">${a.url}</span>` : a.exec ? `<span class="url">runs ${a.exec}</span>`
-    : a.android ? `<span class="url">${a.android === "settings" ? "Android Settings" : "app " + a.android}</span>`
-    : a.builtin ? `<span class="url">built in</span>` : `<span class="url todo">address to add</span>`;
-  li.innerHTML = `<b>${a.name}</b> ${where}`; list.appendChild(li);
-});
+function buildRing() {
+  shown = shownApps();
+  N = shown.length;
+  ring.innerHTML = ""; list.innerHTML = "";
+  petals = shown.map((a, i) => {
+    const b = document.createElement("button");
+    b.className = "petal"; b.type = "button"; b.dataset.i = i;
+    b.innerHTML = `<span class="disc">${svg(a.icon)}</span><span class="lbl">${a.name}</span>`;
+    b.style.setProperty("--d", `${i * 0.025}s`);
+    ring.appendChild(b); return b;
+  });
+  shown.forEach((a) => {
+    const li = document.createElement("li");
+    const where = a.url ? `<span class="url">${a.url}</span>` : a.exec ? `<span class="url">runs ${a.exec}</span>`
+      : a.android ? `<span class="url">${a.android === "settings" ? "Android Settings" : "app " + a.android}</span>`
+      : a.builtin ? `<span class="url">built in</span>` : `<span class="url todo">address to add</span>`;
+    li.innerHTML = `<b>${a.name}</b> ${where}`; list.appendChild(li);
+  });
+}
 
 const S = { mode: "idle", cx: 0, cy: 0, R: 120, sel: -1, drag: null, down: null, timer: 0 };
-const N = CONFIG.apps.length;
+buildRing();
 
 function local(e) { const r = screenEl.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
 function petalPos(i) { const a = -Math.PI / 2 + i * 2 * Math.PI / N; return { x: S.cx + S.R * Math.cos(a), y: S.cy + S.R * Math.sin(a) }; }
@@ -483,7 +542,7 @@ function closeMenu(quiet) {
 function select(i) { if (i === S.sel) return; if (S.sel >= 0) petals[S.sel].classList.remove("sel"); S.sel = i; if (i >= 0) petals[i].classList.add("sel"); }
 
 function launch(i) {
-  const a = CONFIG.apps[i], p = petalPos(i);
+  const a = shown[i], p = petalPos(i);
   ripple(p.x, p.y);
   hideOrb();
   if (shell && (a.url || a.exec || a.android)) {
@@ -497,7 +556,9 @@ function launch(i) {
 let clockTick = 0;
 function openApp(a, from) {
   clearInterval(clockTick);
-  if (a.builtin === "clock") {
+  if (a.builtin === "editor") {
+    renderEditor();
+  } else if (a.builtin === "clock") {
     appBody.innerHTML = `<div id="clock">--:--</div><div id="clockDate"></div>`;
     const tick = () => { const d = new Date();
       $("#clock").textContent = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -514,6 +575,57 @@ function openApp(a, from) {
   S.mode = "app"; app.classList.add("on");
 }
 function goHome() { clearInterval(clockTick); app.classList.remove("on"); S.mode = "idle"; }
+
+// the on-phone editor for the ring: reorder, remove, add; saved straight to localStorage
+function renderEditor() {
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const iconOpts = Object.keys(ICONS).map((k) => `<option value="${k}">${k}</option>`).join("");
+  const target = (a) => a.android ? (a.android === "settings" ? "Android Settings" : a.android)
+    : a.url ? a.url : a.exec ? "runs " + a.exec : a.builtin ? "built in" : "—";
+  const row = (a, i) => `<div class="edrow">
+      <span class="eddisc">${svg(a.icon)}</span>
+      <span class="edtext"><b>${esc(a.name)}</b><span class="edtarget">${esc(target(a))}</span></span>
+      <button class="edbtn" data-act="up" data-i="${i}" aria-label="Move up">↑</button>
+      <button class="edbtn" data-act="down" data-i="${i}" aria-label="Move down">↓</button>
+      <button class="edbtn" data-act="del" data-i="${i}" aria-label="Remove">✕</button>
+    </div>`;
+  appBody.innerHTML = `<div class="editor">
+      <h2>Edit ring</h2>
+      <div class="edlist">${APPS.map(row).join("")}</div>
+      <div class="edadd">
+        <input id="edName" placeholder="Name" autocomplete="off" autocapitalize="words">
+        <select id="edType">
+          <option value="android">Android app — package name</option>
+          <option value="url">Web app — URL</option>
+        </select>
+        <input id="edVal" placeholder="dev.andybates.eightthree  or  https://…" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <label class="edicon">Icon <select id="edIcon">${iconOpts}</select></label>
+        <button id="edAdd" class="edbtn wide">Add to ring</button>
+      </div>
+      <div class="edfoot">
+        <button id="edReset" class="edbtn">Reset to defaults</button>
+        <span class="edhint">Saved on the phone · swipe up to go home</span>
+      </div>
+    </div>`;
+  appBody.querySelectorAll(".edbtn[data-act]").forEach((b) => b.onclick = () => {
+    const i = +b.dataset.i;
+    if (b.dataset.act === "del") APPS.splice(i, 1);
+    else if (b.dataset.act === "up" && i > 0) [APPS[i - 1], APPS[i]] = [APPS[i], APPS[i - 1]];
+    else if (b.dataset.act === "down" && i < APPS.length - 1) [APPS[i + 1], APPS[i]] = [APPS[i], APPS[i + 1]];
+    saveApps(); buildRing(); renderEditor();
+  });
+  appBody.querySelector("#edAdd").onclick = () => {
+    const name = appBody.querySelector("#edName").value.trim();
+    const val = appBody.querySelector("#edVal").value.trim();
+    if (!name || !val) return;
+    const a = { name, icon: appBody.querySelector("#edIcon").value };
+    if (appBody.querySelector("#edType").value === "android") { a.android = val; a.only = "android"; } else a.url = val;
+    APPS.push(a); saveApps(); buildRing(); renderEditor();
+  };
+  appBody.querySelector("#edReset").onclick = () => {
+    APPS = DEFAULT_APPS.map((a) => ({ ...a })); saveApps(); buildRing(); renderEditor();
+  };
+}
 // the phone's shell calls this when it brings the wallpaper back (Home, Back, the swipe up): close
 // whatever was open, the ring as well
 window.launcher = { home: () => { goHome(); S.drag = null; S.down = null; hideOrb(); } };
